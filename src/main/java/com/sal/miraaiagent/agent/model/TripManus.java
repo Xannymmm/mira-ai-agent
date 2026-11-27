@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class TripManus extends ToolCallAgent{
     public TripManus(@Qualifier("tripTools") ToolCallback[] tripTools, ChatModel dashscopeChatModel){
-        super(tripTools);
+        super(tripTools, true);
         this.setName("TripManus");
         String SYSTEM_PROMPT = """
                 你是行程规划大师 TripManus，负责规划约会、聚会和国内城市旅行。

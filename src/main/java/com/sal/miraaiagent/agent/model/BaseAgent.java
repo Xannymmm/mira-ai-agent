@@ -6,8 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import cn.hutool.json.JSONUtil;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -108,14 +108,14 @@ public abstract class BaseAgent {
             try {
                 //1.基础校验
                 if (this.state != AgentState.IDLE) {
-                    sseEmitter.send(JSONUtil.toJsonStr(new AgentEvent("error", currentStep,
-                            "无法从当前状态启动 Agent: " + this.state, null, null)));
+                    sseEmitter.send(new AgentEvent("error", currentStep,
+                            "无法从当前状态启动 Agent: " + this.state, null, null), MediaType.APPLICATION_JSON);
                     sseEmitter.complete();
                     return;
                 }
                 if (StrUtil.isBlank(userPrompt)) {
-                    sseEmitter.send(JSONUtil.toJsonStr(new AgentEvent("error", currentStep,
-                            "行程需求不能为空。", null, null)));
+                    sseEmitter.send(new AgentEvent("error", currentStep,
+                            "行程需求不能为空。", null, null), MediaType.APPLICATION_JSON);
                     sseEmitter.complete();
                     return;
                 }
@@ -128,7 +128,7 @@ public abstract class BaseAgent {
             this.state = AgentState.RUNNING;
             this.eventSink = event -> {
                 try {
-                    sseEmitter.send(JSONUtil.toJsonStr(event));
+                    sseEmitter.send(event, MediaType.APPLICATION_JSON);
                 } catch (IOException e) {
                     this.state = AgentState.ERROR;
                     log.warn("Unable to send agent event", e);
@@ -159,8 +159,8 @@ public abstract class BaseAgent {
                 this.state = AgentState.ERROR;
                 log.error("error executing agent", e);
                 try {
-                    sseEmitter.send(JSONUtil.toJsonStr(new AgentEvent("error", currentStep,
-                            "执行错误: " + e.getMessage(), null, null)));
+                    sseEmitter.send(new AgentEvent("error", currentStep,
+                            "执行错误: " + e.getMessage(), null, null), MediaType.APPLICATION_JSON);
                     sseEmitter.complete();
                 } catch (IOException ex) {
                     sseEmitter.completeWithError(ex);

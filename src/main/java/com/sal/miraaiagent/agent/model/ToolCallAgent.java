@@ -3,6 +3,7 @@ package com.sal.miraaiagent.agent.model;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -26,6 +28,19 @@ import static org.springdoc.core.utils.Constants.NULL;
 @Data
 @Slf4j
 public class ToolCallAgent extends ReActAgent{
+    private static final String TERMINATE_TOOL = "doTerminate";
+    private static final String PLAN_REPAIR = """
+            上一轮未提交完整的行程 JSON，任务还不能结束。请根据已取得的工具结果补全行程。
+            使用包含 title、city、days、planDays、budgetEstimate、assumptions、sources 的 JSON 对象。
+            每天用 day 和 items，每个停留项写明 name 和 startTime；完整覆盖用户请求。无法核实的信息标为待确认。
+            先提交完整 JSON 再结束。本轮也可以直接输出 JSON，不调用工具。
+            """;
+
+    private final boolean requireTripPlan;
+    private ObjectNode validatedPlan;
+    private String validatedPlanText;
+    private boolean repairPlan;
+
     //可用的工具
     private final ToolCallback[] availableTools;
 
@@ -39,8 +54,13 @@ public class ToolCallAgent extends ReActAgent{
     private ChatOptions chatOptions;
 
     public ToolCallAgent(ToolCallback[] availableTools){
+        this(availableTools, false);
+    }
+
+    protected ToolCallAgent(ToolCallback[] availableTools, boolean requireTripPlan) {
         super();
         this.availableTools = availableTools;
+        this.requireTripPlan = requireTripPlan;
         this.toolCallingManager = ToolCallingManager.builder().build();
         this.chatOptions = DashScopeChatOptions.builder()
                 .withInternalToolExecutionEnabled(false)
@@ -55,8 +75,9 @@ public class ToolCallAgent extends ReActAgent{
     @Override
     public boolean think() {
         //1.校验提示词，拼接用户提示词
-        if(getNextStepPrompt()!=NULL && !getNextStepPrompt().isEmpty()){
-            UserMessage userMessage = new UserMessage(getNextStepPrompt());
+        String nextPrompt = repairPlan ? PLAN_REPAIR : getNextStepPrompt();
+        if(nextPrompt != NULL && !nextPrompt.isEmpty()){
+            UserMessage userMessage = new UserMessage(nextPrompt);
             getMessageList().add(userMessage);
         }
         //2.调用AI大模型，获取工具调用结果
@@ -79,6 +100,24 @@ public class ToolCallAgent extends ReActAgent{
 
             //输出提示信息
             String results = assistantMessage.getText();
+            if (requireTripPlan) {
+                ObjectNode plan = TripPlanValidator.findCompletePlan(results);
+                if (plan != null) {
+                    validatedPlan = plan;
+                    validatedPlanText = results;
+                    repairPlan = false;
+                }
+                boolean requestsTermination = toolCallList.stream().anyMatch(call -> TERMINATE_TOOL.equals(call.name()));
+                if (validatedPlan == null && (requestsTermination || toolCallList.isEmpty())) {
+                    rejectIncompletePlan(assistantMessage, requestsTermination);
+                    return false;
+                }
+                if (toolCallList.isEmpty()) {
+                    getMessageList().add(assistantMessage);
+                    finishWithValidatedPlan();
+                    return false;
+                }
+            }
             log.info(getName() + "的思考：" + results);
             log.info(getName() + "选择调用了" + toolCallList.size() +"个工具");
             String toolCallInfo = toolCallList.stream()
@@ -110,6 +149,33 @@ public class ToolCallAgent extends ReActAgent{
 
     }
 
+    private void rejectIncompletePlan(AssistantMessage message, boolean requestsTermination) {
+        List<Message> history = new ArrayList<>(getMessageList());
+        history.add(message);
+        if (requestsTermination) {
+            // Match each tool id so the provider accepts the next model turn.
+            var responses = message.getToolCalls().stream().map(call -> {
+                String reason = TERMINATE_TOOL.equals(call.name())
+                        ? "终止被拒绝：先在助手正文中提交完整行程 JSON。"
+                        : "本批次未执行；如仍需要此工具，请单独调用。";
+                emitEvent(new AgentEvent("tool_result", getCurrentStep(), reason, call.name(), null));
+                return new ToolResponseMessage.ToolResponse(call.id(), call.name(),
+                        JSONUtil.createObj().set("error", reason).toString());
+            }).toList();
+            history.add(ToolResponseMessage.builder().responses(responses).build());
+        } else {
+            emitEvent(new AgentEvent("thought", getCurrentStep(), "正在补全行程。", null, null));
+        }
+        setMessageList(history);
+        repairPlan = true;
+        log.info("Trip plan completion blocked at step {}, termination requested: {}", getCurrentStep(), requestsTermination);
+    }
+
+    private void finishWithValidatedPlan() {
+        emitEvent(new AgentEvent("final", getCurrentStep(), validatedPlanText, null, validatedPlan));
+        setState(AgentState.FINISHED);
+    }
+
     /**
      * 执行工具调用并处理结果
      *
@@ -119,6 +185,10 @@ public class ToolCallAgent extends ReActAgent{
     public String act() {
         if(!toolCallChatResponse.hasToolCalls()){
             return "没有工具需要调用";
+        }
+        if (requireTripPlan && validatedPlan == null && toolCallChatResponse.getResult().getOutput()
+                .getToolCalls().stream().anyMatch(call -> TERMINATE_TOOL.equals(call.name()))) {
+            throw new IllegalStateException("TripManus termination requires a validated itinerary");
         }
         //调用工具
         Prompt prompt = new Prompt(getMessageList(), chatOptions);
@@ -135,8 +205,12 @@ public class ToolCallAgent extends ReActAgent{
         log.info(results);
 
         boolean terminateToolCalled = toolResponseMessage.getResponses().stream()
-                .anyMatch(response -> response.name().equals("doTerminate"));
+                .anyMatch(response -> TERMINATE_TOOL.equals(response.name()));
         if (terminateToolCalled) {
+            if (requireTripPlan) {
+                finishWithValidatedPlan();
+                return results;
+            }
             AssistantMessage assistantMessage = toolCallChatResponse.getResult().getOutput();
             String finalText = assistantMessage.getText();
             if (finalText == null || finalText.isBlank()) {
