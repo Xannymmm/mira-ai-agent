@@ -1,0 +1,87 @@
+spring:
+  application:
+    name: mira-ai-agent
+  ai:
+    retry:
+      max-retries: 5
+      backoff:
+        initial-interval: 3000
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          timeout: 120
+      embedding:
+        options:
+          batch-size: 10000
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        dimensions: 1024
+        distance-type: COSINE_DISTANCE
+        max-document-batch-size: 10 # Optional: Maximum number of documents per batch
+# MCP 客户端默认关闭。需要启用时取消下面 stdio 配置的注释。
+#      mcp:
+#        client:
+#          stdio:
+#            connections:
+#              amap-maps:
+#                command: npx.cmd
+#                args:
+#                  - -y
+#                  - '@amap/amap-maps-mcp-server'
+#                env:
+#                  AMAP_MAPS_API_KEY: ${AMAP_MAPS_API_KEY:}
+#            servers-configuration: classpath:mcp-servers.json
+  datasource:
+    url: ${DB_URL:}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
+server:
+  port: 8123
+  servlet:
+    context-path: /api
+# springdoc-openapi接口文档配置
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+  group-configs:
+    - group: 'default'
+      paths-to-match: '/**'
+      packages-to-scan: com.sal.miraaiagent.controller
+# knife4j的增强配置，不需要增强可以不配
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+logging:
+  level:
+    com.sal.miraaiagent: info
+#SearchApi
+search-api:
+  api-key: ${SEARCH_API_KEY:}
+
+# AMap Web Service API key. Set AMAP_WEB_KEY in the runtime environment.
+amap:
+  web-key: ${AMAP_WEB_KEY:}
+  base-url: https://restapi.amap.com
+  timeout-ms: 5000
+trip:
+  amap:
+    route-cache-ttl-seconds: 600
+    max-concurrent-requests: 8
+    min-request-interval-ms: 1000
+  meetup:
+    radius-m: 3000
+    max-radius-m: 5000
+    rough-filter-size: 8
+    default-max-diff-minutes: 15
+    default-max-minutes: 60
+    weights:
+      fair: { max-time: 0.3, difference: 0.5, rating: 0.2 }
+      shortest: { max-time: 0.6, difference: 0.2, rating: 0.2 }
+      balanced: { max-time: 0.4, difference: 0.3, rating: 0.3 }

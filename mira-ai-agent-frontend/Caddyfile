@@ -1,0 +1,15 @@
+localhost {
+    root * E:/code/mira-ai-agent/mira-ai-agent-frontend/dist
+    encode zstd gzip
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8123 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}
