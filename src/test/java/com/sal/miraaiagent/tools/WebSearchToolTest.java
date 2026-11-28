@@ -15,7 +15,7 @@ class WebSearchToolTest {
     @Test
     void searchWeb() {
         WebSearchTool webSearchTool = new WebSearchTool(searchApiKey);
-        String query = "编程导航";
+        String query = "上海城市公共交通";
         String result = webSearchTool.searchWeb(query);
         Assertions.assertNotNull(result);
     }

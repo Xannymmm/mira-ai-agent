@@ -16,7 +16,7 @@ class MultiQueryExpanderDemoTest {
 
     @Test
     void expander() {
-        List<Query> queries = multiQueryExpanderDemo.expander("啥是程序员鱼皮啊啊啊啊，请告诉我哈哈哈哈");
+        List<Query> queries = multiQueryExpanderDemo.expander("上海有哪些适合一日游的景点？");
         Assertions.assertNotNull(queries);
     }
 }

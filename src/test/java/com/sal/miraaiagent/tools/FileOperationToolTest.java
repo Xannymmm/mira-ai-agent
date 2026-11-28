@@ -10,7 +10,7 @@ class FileOperationToolTest {
     @Test
     void readFile() {
         FileOperationTool fileOperationTool = new FileOperationTool();
-        String file = "编程导航.txt";
+        String file = "sample.txt";
         String result = fileOperationTool.readFile(file);
         Assertions.assertNotNull(result);
     }
@@ -18,8 +18,8 @@ class FileOperationToolTest {
     @Test
     void writeFile() {
         FileOperationTool fileOperationTool = new FileOperationTool();
-        String file = "编程导航.txt";
-        String content = "编程交流社区";
+        String file = "sample.txt";
+        String content = "这是用于测试文件读写的示例文本。";
         String result = fileOperationTool.writeFile(file, content);
         Assertions.assertNotNull(result);
     }

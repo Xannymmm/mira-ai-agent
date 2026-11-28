@@ -10,8 +10,8 @@ class PDFGenerationToolTest {
     @Test
     void generatePDF() {
         PDFGenerationTool pdfGenerationTool = new PDFGenerationTool();
-        String filename = "编程导航原创项目.pdf";
-        String content = "编程导航原创项目 https://www.codefather.cn";
+        String filename = "sample.pdf";
+        String content = "这是用于测试 PDF 生成的示例文本。";
         String result = pdfGenerationTool.generatePDF(filename, content);
         Assertions.assertNotNull(result);
     }

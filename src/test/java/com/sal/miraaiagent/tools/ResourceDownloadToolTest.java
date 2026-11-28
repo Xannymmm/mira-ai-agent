@@ -10,8 +10,8 @@ class ResourceDownloadToolTest {
     @Test
     void downloadResource() {
         ResourceDownloadTool resourceDownloadTool = new ResourceDownloadTool();
-        String url = "https://www.codefather.cn/logo.png" ;
-        String filename = "logo.png";
+        String url = "https://example.com/";
+        String filename = "example.html";
         String result = resourceDownloadTool.downloadResource(url, filename);
         Assertions.assertNotNull(result);
     }
