@@ -2,11 +2,13 @@ package com.sal.miraaiagent.agent.model;
 
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("online")
 @SpringBootTest
 class TripManusTest {
 
