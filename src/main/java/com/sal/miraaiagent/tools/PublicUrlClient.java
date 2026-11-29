@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 /** Validates outbound tool URLs and connects only to the addresses approved for the request. */
 final class PublicUrlClient {
     static final PublicUrlClient DEFAULT = new PublicUrlClient(Dns.SYSTEM, new OkHttpClient.Builder());
+    private static final int MAX_REDIRECTS = 3;
     private static final Pattern IPV4_NUMBER = Pattern.compile("(?i)[0-9]+|0x[0-9a-f]*");
 
     private final Dns resolver;
@@ -32,7 +33,49 @@ final class PublicUrlClient {
     }
 
     Response get(String url) throws IOException {
-        Destination destination = validate(url);
+        for (int redirects = 0; ; redirects++) {
+            Response response = request(validate(url));
+            if (response.isSuccessful()) {
+                return response;
+            }
+            try (response) {
+                switch (response.code()) {
+                    case 301, 302, 303, 307, 308 -> {
+                        if (redirects == MAX_REDIRECTS) {
+                            throw new IOException("Too many redirects (maximum " + MAX_REDIRECTS + ")");
+                        }
+                        url = redirectTarget(response.request().url(), response.header("Location"));
+                    }
+                    default -> throw new IOException("HTTP " + response.code());
+                }
+            }
+        }
+    }
+
+    private static String redirectTarget(HttpUrl from, String location) throws IOException {
+        if (location == null || location.isBlank()) {
+            throw new IOException("Redirect response is missing Location");
+        }
+        URI target;
+        try {
+            // Preserve the raw authority so validation can still detect mapped IPv6 literals.
+            URI reference = URI.create(location);
+            if (location.startsWith("?")) {
+                // URI.resolve would drop the last path segment for a query-only reference.
+                target = URI.create(from.newBuilder().query(null).fragment(null).build() + location);
+            } else {
+                target = from.uri().resolve(reference);
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Redirect response has an invalid Location", e);
+        }
+        if (from.isHttps() && "http".equalsIgnoreCase(target.getScheme())) {
+            throw new IOException("HTTPS to HTTP redirect is not allowed");
+        }
+        return target.toString();
+    }
+
+    private Response request(Destination destination) throws IOException {
         // Keep the URL hostname for HTTP and TLS. The connection must reuse the checked IPs.
         OkHttpClient pinnedClient = client.newBuilder().dns(host -> {
             if (!destination.url().host().equalsIgnoreCase(host)) {
@@ -40,13 +83,7 @@ final class PublicUrlClient {
             }
             return destination.addresses();
         }).build();
-        Response response = pinnedClient.newCall(new Request.Builder().url(destination.url()).build()).execute();
-        if (!response.isSuccessful()) {
-            int status = response.code();
-            response.close();
-            throw new IOException("HTTP " + status);
-        }
-        return response;
+        return pinnedClient.newCall(new Request.Builder().url(destination.url()).get().build()).execute();
     }
 
     private Destination validate(String input) throws UnknownHostException {
