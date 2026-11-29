@@ -3,12 +3,14 @@ package com.sal.miraaiagent;
 import com.sal.miraaiagent.app.TripApp;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.UUID;
 
+@Tag("online")
 @SpringBootTest
 class MiraAiAgentApplicationTests {
 

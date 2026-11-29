@@ -33,6 +33,7 @@ public class AmapClient {
     private final String baseUrl;
     private final int timeoutMs;
     private final int cacheTtlSeconds;
+    private final Transport transport;
     private final Semaphore requestSlots;
     private final long minRequestIntervalNanos;
     private final Object requestPacing = new Object();
@@ -40,6 +41,11 @@ public class AmapClient {
     private final Map<String, CacheEntry> routeCache = new ConcurrentHashMap<>();
 
     private record CacheEntry(JSONObject response, Instant expiresAt) {}
+
+    @FunctionalInterface
+    interface Transport {
+        String get(String url, Map<String, Object> params, int timeoutMs);
+    }
 
     public AmapClient(String apiKey, String baseUrl, int timeoutMs) {
         this(apiKey, baseUrl, timeoutMs, 10, 8);
@@ -51,6 +57,11 @@ public class AmapClient {
 
     public AmapClient(String apiKey, String baseUrl, int timeoutMs, int cacheTtlSeconds,
                       int maxConcurrentRequests, int minRequestIntervalMs) {
+        this(apiKey, baseUrl, timeoutMs, cacheTtlSeconds, maxConcurrentRequests, minRequestIntervalMs, HttpUtil::get);
+    }
+
+    AmapClient(String apiKey, String baseUrl, int timeoutMs, int cacheTtlSeconds,
+               int maxConcurrentRequests, int minRequestIntervalMs, Transport transport) {
         if (minRequestIntervalMs < 0) {
             throw new IllegalArgumentException("trip.amap.min-request-interval-ms must be non-negative");
         }
@@ -58,6 +69,7 @@ public class AmapClient {
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.timeoutMs = timeoutMs;
         this.cacheTtlSeconds = Math.max(1, cacheTtlSeconds);
+        this.transport = transport;
         this.requestSlots = new Semaphore(Math.max(1, maxConcurrentRequests));
         this.minRequestIntervalNanos = TimeUnit.MILLISECONDS.toNanos(minRequestIntervalMs);
     }
@@ -150,7 +162,7 @@ public class AmapClient {
                     awaitRequestSlot();
                     try {
                         log.debug("AMap HTTP attempt: {}", path);
-                        response = JSONUtil.parseObj(HttpUtil.get(baseUrl + path, params, timeoutMs));
+                        response = JSONUtil.parseObj(transport.get(baseUrl + path, params, timeoutMs));
                     } catch (RuntimeException e) {
                         if (transportRetried || attempt == MAX_ATTEMPTS) {
                             throw requestFailure(e);

@@ -1,8 +1,10 @@
 package com.sal.miraaiagent.tools;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("online")
 class WebScrapingToolTest {
 
     @Test

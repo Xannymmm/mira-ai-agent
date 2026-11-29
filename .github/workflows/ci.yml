@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: ./mvnw -B test
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mira-ai-agent-frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mira-ai-agent-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history
+        run: |
+          docker run --rm --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 \
+            git --redact --log-opts="--all" /repo
+
+  gate:
+    name: CI gate
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, gitleaks]
+    if: ${{ always() }}
+    steps:
+      - name: Require all checks to succeed
+        env:
+          BACKEND: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+        run: |
+          printf 'Backend: %s\nFrontend: %s\nGitleaks: %s\n' "$BACKEND" "$FRONTEND" "$GITLEAKS"
+          [[ "$BACKEND" == success && "$FRONTEND" == success && "$GITLEAKS" == success ]]
